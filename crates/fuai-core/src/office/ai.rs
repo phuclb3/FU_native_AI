@@ -373,48 +373,130 @@ fn d_has_title_style(p: &Para) -> bool {
 
 /// AI viết nội dung mới → các đoạn.
 pub fn write_content(ai: &AiClient, request: &str, context: &str) -> Result<Vec<Para>> {
-    let sys = "Bạn là trợ lý soạn thảo văn bản tiếng Việt. Viết nội dung theo yêu cầu, rõ ràng, đúng chính tả. \
-Trả về JSON {\"paragraphs\":[{\"style\":\"title|h1|h2|normal|bullet|number\",\"text\":\"...\"}]}. Không dùng markdown.";
+    // Văn bản thuần có ký hiệu đơn giản — model nhỏ làm theo ổn định hơn JSON
+    let sys =
+        "Bạn là trợ lý soạn thảo văn bản hành chính tiếng Việt. Viết đầy đủ nội dung theo yêu cầu, đúng chính tả, văn phong trang trọng. \
+Trình bày bằng văn bản thuần, mỗi đoạn một dòng, theo quy ước:\n\
+# TÊN VĂN BẢN (tiêu đề chính)\n## Đề mục\n- gạch đầu dòng\n1. mục đánh số\n\
+Các dòng còn lại là đoạn văn thường. Có thể dùng **chữ** để in đậm. Chỉ trả về nội dung văn bản, không giải thích, không dùng bảng.";
     let user = if context.trim().is_empty() {
         request.to_string()
     } else {
         format!("Văn bản hiện có (tham khảo):\n{context}\n\nYêu cầu: {request}")
     };
-    let v = ai.chat_json(&[ChatMessage::system(sys), ChatMessage::user(user)])?;
-    let mut out = vec![];
-    for p in v.get("paragraphs").and_then(|x| x.as_array()).cloned().unwrap_or_default() {
-        let text = p.get("text").and_then(|t| t.as_str()).unwrap_or("").trim().to_string();
-        if text.is_empty() {
-            continue;
-        }
-        let mut para = Para::new(&text.trim_start_matches(['#', '*', '-', ' ']).to_string());
-        match p.get("style").and_then(|s| s.as_str()).unwrap_or("normal") {
-            "title" => para = para.with_style(ParaStyle::Title),
-            "h1" => para.style = ParaStyle::H1,
-            "h2" => para.style = ParaStyle::H2,
-            "bullet" => para.list = ListKind::Bullet,
-            "number" => para.list = ListKind::Number,
-            _ => {
-                para.align = Align::Justify;
-                para.first_line_cm = 1.0;
-            }
-        }
-        out.push(para);
-    }
+    let raw = ai.chat(&[ChatMessage::system(sys), ChatMessage::user(user)], false)?;
+    let out = parse_written(&raw);
     if out.is_empty() {
-        // model trả về văn bản thường
-        let raw = ai.chat(
-            &[
-                ChatMessage::system("Viết bằng tiếng Việt, không dùng markdown."),
-                ChatMessage::user(request.to_string()),
-            ],
-            false,
-        )?;
-        for l in raw.lines().filter(|l| !l.trim().is_empty()) {
-            out.push(Para::new(l.trim()));
-        }
+        bail!("AI không trả về nội dung");
     }
     Ok(out)
+}
+
+/// Đọc văn bản AI viết (dạng # / ## / - / 1. / **đậm**) thành các đoạn. Cũng nhận JSON nếu model vẫn trả JSON.
+pub fn parse_written(raw: &str) -> Vec<Para> {
+    let raw = crate::ai::client::strip_think(raw);
+    // model trả JSON {"paragraphs":[{"text":..}]} → lấy phần text
+    if raw.trim_start().starts_with('{') {
+        if let Some(v) = crate::ai::client::extract_json(&raw) {
+            if let Some(arr) = v.get("paragraphs").and_then(|x| x.as_array()) {
+                let lines: Vec<String> = arr
+                    .iter()
+                    .filter_map(|p| {
+                        let t = p.get("text")?.as_str()?.to_string();
+                        let st = p.get("style").and_then(|x| x.as_str()).unwrap_or("");
+                        Some(match st {
+                            "title" => format!("# {t}"),
+                            "h1" | "h2" => format!("## {t}"),
+                            "bullet" => format!("- {t}"),
+                            "number" => format!("1. {t}"),
+                            _ => t,
+                        })
+                    })
+                    .collect();
+                return parse_written(&lines.join("\n"));
+            }
+        }
+    }
+    let num_re = regex::Regex::new(r"^\d{1,2}[.)]\s+").unwrap();
+    let mut out = vec![];
+    let mut in_code = false;
+    for line in raw.lines() {
+        let t = line.trim();
+        if t.starts_with("```") {
+            in_code = !in_code;
+            continue;
+        }
+        if t.is_empty() || t == "---" || in_code && t.starts_with('{') {
+            continue;
+        }
+        let (kind, body) = if let Some(b) = t.strip_prefix("### ").or_else(|| t.strip_prefix("## ")) {
+            (1, b)
+        } else if let Some(b) = t.strip_prefix("# ") {
+            (0, b)
+        } else if let Some(b) = t
+            .strip_prefix("- ")
+            .or_else(|| t.strip_prefix("* "))
+            .or_else(|| t.strip_prefix("• "))
+            .or_else(|| t.strip_prefix("+ "))
+        {
+            (2, b)
+        } else if num_re.is_match(t) {
+            (3, &t[num_re.find(t).unwrap().end()..])
+        } else {
+            (4, t)
+        };
+        let mut p = para_with_bold(body.trim());
+        match kind {
+            0 => p = p.with_style(ParaStyle::Title),
+            1 => p.style = ParaStyle::H1,
+            2 => p.list = ListKind::Bullet,
+            3 => p.list = ListKind::Number,
+            _ => {
+                p.align = Align::Justify;
+                p.first_line_cm = 1.0;
+            }
+        }
+        if !p.text.is_empty() {
+            out.push(p);
+        }
+    }
+    out
+}
+
+/// "Có **chữ đậm** ở đây" → đoạn có phần in đậm.
+pub fn para_with_bold(s: &str) -> Para {
+    let mut p = Para::default();
+    let mut bold = false;
+    let mut rest = s;
+    while !rest.is_empty() {
+        match rest.find("**") {
+            Some(i) => {
+                let seg = &rest[..i];
+                p.text.push_str(seg);
+                p.fmts.extend(std::iter::repeat_n(
+                    super::doc::RunFmt {
+                        bold,
+                        ..Default::default()
+                    },
+                    seg.chars().count(),
+                ));
+                bold = !bold;
+                rest = &rest[i + 2..];
+            }
+            None => {
+                p.text.push_str(rest);
+                p.fmts.extend(std::iter::repeat_n(
+                    super::doc::RunFmt {
+                        bold,
+                        ..Default::default()
+                    },
+                    rest.chars().count(),
+                ));
+                rest = "";
+            }
+        }
+    }
+    p
 }
 
 pub const REWRITE_MODES: [(&str, &str); 5] = [
@@ -440,15 +522,24 @@ pub fn rewrite(ai: &AiClient, text: &str, how: &str) -> Result<String> {
 
 /// AI tạo bảng dữ liệu (hàng đầu là tiêu đề).
 pub fn generate_table(ai: &AiClient, request: &str) -> Result<Vec<Vec<String>>> {
-    let sys = "Bạn tạo dữ liệu bảng tính theo yêu cầu (tiếng Việt). Trả về JSON {\"rows\":[[\"Tiêu đề 1\",\"Tiêu đề 2\"],[\"giá trị\",...]]}. \
-Hàng đầu là tiêu đề. Số viết dạng 1234.5 (không dấu ngăn nghìn). Có thể dùng công thức Excel bắt đầu bằng = (tham chiếu ô tính từ A1 là ô tiêu đề đầu tiên).";
-    let v = ai.chat_json(&[ChatMessage::system(sys), ChatMessage::user(request.to_string())])?;
-    let rows: Vec<Vec<String>> = v
-        .get("rows")
-        .or_else(|| v.get("data"))
-        .and_then(|r| r.as_array())
-        .map(|rows| {
-            rows.iter()
+    let sys = "Bạn tạo dữ liệu bảng tính theo yêu cầu (tiếng Việt). Trả về bảng dạng văn bản, mỗi hàng một dòng, các cột cách nhau bằng dấu |. \
+Hàng đầu là tiêu đề cột. Số viết dạng 1234.5, không dấu ngăn nghìn, không đơn vị. Có thể dùng công thức Excel bắt đầu bằng = (ô A1 là tiêu đề cột đầu tiên). \
+Chỉ trả về bảng, không giải thích.";
+    let raw = ai.chat(&[ChatMessage::system(sys), ChatMessage::user(request.to_string())], false)?;
+    let rows = parse_table_text(&raw);
+    if rows.len() < 2 {
+        bail!("AI không trả về bảng dữ liệu — thử mô tả rõ hơn (VD: \"bảng 10 nhân viên gồm Họ tên, Phòng, Lương\")");
+    }
+    Ok(rows)
+}
+
+/// Đọc bảng AI trả về: "a | b | c", bảng markdown, CSV/TSV, hoặc JSON {"rows": [...]}.
+pub fn parse_table_text(raw: &str) -> Vec<Vec<String>> {
+    let raw = crate::ai::client::strip_think(raw);
+    if let Some(v) = crate::ai::client::extract_json(&raw) {
+        if let Some(rows) = v.get("rows").or_else(|| v.get("data")).and_then(|r| r.as_array()) {
+            let t: Vec<Vec<String>> = rows
+                .iter()
                 .filter_map(|r| r.as_array())
                 .map(|r| {
                     r.iter()
@@ -459,13 +550,43 @@ Hàng đầu là tiêu đề. Số viết dạng 1234.5 (không dấu ngăn ngh�
                         })
                         .collect()
                 })
-                .collect()
-        })
-        .unwrap_or_default();
-    if rows.is_empty() {
-        bail!("AI không trả về dữ liệu");
+                .collect();
+            if t.len() >= 2 {
+                return t;
+            }
+        }
     }
-    Ok(rows)
+    let lines: Vec<&str> = raw
+        .lines()
+        .map(|l| l.trim())
+        .filter(|l| !l.is_empty() && !l.starts_with("```"))
+        .collect();
+    let sep = if lines.iter().filter(|l| l.contains('|')).count() >= 2 {
+        '|'
+    } else if lines.iter().filter(|l| l.contains('\t')).count() >= 2 {
+        '\t'
+    } else if lines.iter().filter(|l| l.contains(';')).count() >= 2 {
+        ';'
+    } else {
+        ','
+    };
+    let mut rows = vec![];
+    for l in lines {
+        if !l.contains(sep) {
+            continue;
+        }
+        let cells: Vec<String> = l
+            .trim_matches('|')
+            .split(sep)
+            .map(|c| c.trim().trim_matches('*').trim().to_string())
+            .collect();
+        // dòng kẻ của bảng markdown |---|---|
+        if cells.iter().all(|c| !c.is_empty() && c.chars().all(|ch| ch == '-' || ch == ':')) {
+            continue;
+        }
+        rows.push(cells);
+    }
+    rows
 }
 
 /// Công thức từ mô tả. `sel` = (r1,c1,r2,c2) vùng đang chọn; `headers` = tiêu đề cột hàng 1.
@@ -562,27 +683,51 @@ pub fn outline_to_slides(text: &str) -> Vec<SlidePlan> {
 
 pub fn generate_slides(ai: &AiClient, topic: &str, count: usize) -> Result<Vec<SlidePlan>> {
     let sys = format!(
-        "Bạn soạn dàn ý bài trình chiếu tiếng Việt khoảng {count} slide: slide đầu là trang bìa (bullets = [phụ đề]), mỗi slide 3–5 ý ngắn (dưới 15 từ). \
-Trả về JSON {{\"slides\":[{{\"title\":\"...\",\"bullets\":[\"...\"]}}]}}."
+        "Bạn soạn dàn ý bài trình chiếu tiếng Việt khoảng {count} slide. Trả về văn bản thuần theo đúng quy ước:\n\
+# Tiêu đề slide\n- ý ngắn\n- ý ngắn\n\
+Slide đầu là trang bìa: một dòng # tên bài, một dòng - phụ đề. Mỗi slide sau có 3–5 ý, mỗi ý dưới 15 từ. Không giải thích, không đánh số slide."
     );
-    let v = ai.chat_json(&[ChatMessage::system(sys), ChatMessage::user(topic.to_string())])?;
-    let s: Vec<SlidePlan> = v
-        .get("slides")
-        .and_then(|x| x.as_array())
-        .map(|a| {
-            a.iter()
-                .map(|s| SlidePlan {
-                    title: s.get("title").and_then(|t| t.as_str()).unwrap_or("").to_string(),
-                    bullets: s
-                        .get("bullets")
-                        .and_then(|b| b.as_array())
-                        .map(|b| b.iter().filter_map(|x| x.as_str().map(String::from)).collect())
-                        .unwrap_or_default(),
-                })
-                .filter(|s| !s.title.is_empty())
-                .collect()
+    let raw = ai.chat(&[ChatMessage::system(sys), ChatMessage::user(topic.to_string())], false)?;
+    let raw = crate::ai::client::strip_think(&raw);
+    // nhận cả JSON nếu model vẫn trả JSON
+    if let Some(v) = crate::ai::client::extract_json(&raw).filter(|_| raw.trim_start().starts_with('{')) {
+        let s: Vec<SlidePlan> = v
+            .get("slides")
+            .and_then(|x| x.as_array())
+            .map(|a| {
+                a.iter()
+                    .map(|s| SlidePlan {
+                        title: s.get("title").and_then(|t| t.as_str()).unwrap_or("").to_string(),
+                        bullets: s
+                            .get("bullets")
+                            .and_then(|b| b.as_array())
+                            .map(|b| b.iter().filter_map(|x| x.as_str().map(String::from)).collect())
+                            .unwrap_or_default(),
+                    })
+                    .filter(|s| !s.title.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default();
+        if !s.is_empty() {
+            return Ok(s);
+        }
+    }
+    let cleaned: String = raw
+        .lines()
+        .filter(|l| !l.trim().starts_with("```"))
+        .map(|l| {
+            let t = l.trim();
+            // "Slide 2: Tiêu đề" → "# Tiêu đề"
+            let re = regex::Regex::new(r"(?i)^\**\s*slide\s*\d+\s*[:.\-–]\s*").unwrap();
+            if re.is_match(t) {
+                format!("# {}", re.replace(t, "").trim_matches('*'))
+            } else {
+                l.replace("**", "")
+            }
         })
-        .unwrap_or_default();
+        .collect::<Vec<_>>()
+        .join("\n");
+    let s = outline_to_slides(&cleaned);
     if s.is_empty() {
         bail!("AI không trả về dàn ý");
     }
@@ -638,6 +783,23 @@ mod tests {
         let Block::Para(t) = &d.blocks[0] else { panic!() };
         assert!(t.fmts[0].bold);
         assert!(format_command(None, &d, "làm cho đẹp hơn", false).is_err());
+    }
+
+    #[test]
+    fn parse_ai_text() {
+        let p =
+            parse_written("# CÔNG VĂN MỜI HỌP\n## I. Mục đích\nKính gửi các **đơn vị** trực thuộc.\n- Thời gian: 8h00\n1. Nội dung một");
+        assert_eq!(p.len(), 5);
+        assert_eq!(p[0].style, ParaStyle::Title);
+        assert_eq!(p[1].style, ParaStyle::H1);
+        assert_eq!(p[2].text, "Kính gửi các đơn vị trực thuộc.");
+        assert!(p[2].fmts[13].bold && !p[2].fmts[0].bold);
+        assert_eq!(p[3].list, ListKind::Bullet);
+        assert_eq!(p[4].list, ListKind::Number);
+        let j = parse_written("{\"paragraphs\":[{\"style\":\"title\",\"text\":\"A\"},{\"style\":\"normal\",\"text\":\"B\"}]}");
+        assert_eq!(j.len(), 2);
+        let t = parse_table_text("| Họ tên | Lương |\n|---|---|\n| An | 9000000 |\n| Bình | 8500000 |");
+        assert_eq!(t, vec![vec!["Họ tên", "Lương"], vec!["An", "9000000"], vec!["Bình", "8500000"]]);
     }
 
     #[test]

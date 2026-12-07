@@ -22,6 +22,8 @@ pub struct DocState {
     pub sel: (usize, usize),
     want_focus: Option<(usize, usize, usize)>,
     pending_focus: Option<(usize, usize, usize)>,
+    /// đoạn đang gõ dở bằng bộ gõ (IME): (khối, vị trí bắt đầu, số ký tự)
+    ime: Option<(usize, usize, usize)>,
     pub zoom: f32,
     pub fit: bool,
     undo: Vec<Document>,
@@ -48,6 +50,7 @@ impl Default for DocState {
             sel: (0, 0),
             want_focus: Some((0, 0, 0)),
             pending_focus: None,
+            ime: None,
             zoom: 1.0,
             fit: true,
             undo: vec![],
@@ -963,11 +966,94 @@ fn blocks_ui(app: &mut App, ui: &mut egui::Ui, text_w: f32) {
                     }
                 }
                 let had_focus = ui.memory(|m| m.has_focus(id));
-                let enter = had_focus && ui.input(|inp| inp.key_pressed(Key::Enter) && !inp.modifiers.shift);
-                let backspace = had_focus && ui.input(|inp| inp.key_pressed(Key::Backspace));
-                let up = had_focus && ui.input(|inp| inp.key_pressed(Key::ArrowUp));
-                let down = had_focus && ui.input(|inp| inp.key_pressed(Key::ArrowDown));
+                let mut enter = had_focus && ui.input(|inp| inp.key_pressed(Key::Enter) && !inp.modifiers.shift);
+                let mut backspace = had_focus && ui.input(|inp| inp.key_pressed(Key::Backspace));
+                let mut up = had_focus && ui.input(|inp| inp.key_pressed(Key::ArrowUp));
+                let mut down = had_focus && ui.input(|inp| inp.key_pressed(Key::ArrowDown));
                 let before = if had_focus { app.doc.sel } else { (0, 0) };
+                // Tự xử lý bộ gõ tiếng Việt (Telex/VNI của macOS, Windows): chữ đang gõ dở không bị bôi đen
+                // và phím cách đầu tiên không bị "nuốt".
+                if had_focus {
+                    let evs: Vec<egui::ImeEvent> = ui.input_mut(|inp| {
+                        let mut v = vec![];
+                        inp.events.retain(|e| {
+                            if let egui::Event::Ime(x) = e {
+                                v.push(x.clone());
+                                false
+                            } else {
+                                true
+                            }
+                        });
+                        v
+                    });
+                    if !evs.is_empty() {
+                        let mut state = egui::text_edit::TextEditState::load(ui.ctx(), id).unwrap_or_default();
+                        let mut chars: Vec<char> = text.chars().collect();
+                        let n = chars.len();
+                        let (mut a, mut b) = state
+                            .cursor
+                            .char_range()
+                            .map(|r| (r.primary.index.min(r.secondary.index), r.primary.index.max(r.secondary.index)))
+                            .unwrap_or((n, n));
+                        a = a.min(n);
+                        b = b.min(n);
+                        for ev in evs {
+                            match ev {
+                                egui::ImeEvent::Preedit(t) | egui::ImeEvent::Commit(t) if t == "\n" || t == "\r" => {}
+                                egui::ImeEvent::Preedit(t) => {
+                                    let (s0, e0) = match app.doc.ime.filter(|x| x.0 == i) {
+                                        Some((_, st, l)) => (st.min(chars.len()), (st + l).min(chars.len())),
+                                        None => (a, b),
+                                    };
+                                    let tc: Vec<char> = t.chars().collect();
+                                    chars.splice(s0..e0, tc.iter().copied());
+                                    app.doc.ime = if tc.is_empty() { None } else { Some((i, s0, tc.len())) };
+                                    a = s0 + tc.len();
+                                    b = a;
+                                }
+                                egui::ImeEvent::Commit(t) => {
+                                    let (s0, e0) = match app.doc.ime.filter(|x| x.0 == i) {
+                                        Some((_, st, l)) => (st.min(chars.len()), (st + l).min(chars.len())),
+                                        None => (a, b),
+                                    };
+                                    let tc: Vec<char> = t.chars().collect();
+                                    chars.splice(s0..e0, tc.iter().copied());
+                                    app.doc.ime = None;
+                                    a = s0 + tc.len();
+                                    b = a;
+                                }
+                                egui::ImeEvent::Disabled => app.doc.ime = None,
+                                egui::ImeEvent::Enabled => {}
+                            }
+                        }
+                        text = chars.into_iter().collect();
+                        state
+                            .cursor
+                            .set_char_range(Some(CCursorRange::two(CCursor::new(a), CCursor::new(b))));
+                        state.store(ui.ctx(), id);
+                    }
+                } else if app.doc.ime.map(|x| x.0 == i).unwrap_or(false) {
+                    app.doc.ime = None;
+                }
+                // đang gõ dở bằng bộ gõ: phím xóa/mũi tên/Enter thuộc về bộ gõ, không xử lý ở đây
+                if had_focus && app.doc.ime.map(|x| x.0 == i).unwrap_or(false) {
+                    ui.input_mut(|inp| {
+                        inp.events.retain(|e| {
+                            !matches!(
+                                e,
+                                egui::Event::Key { repeat: true, .. }
+                                    | egui::Event::Key {
+                                        key: Key::Backspace | Key::ArrowUp | Key::ArrowDown | Key::ArrowLeft | Key::ArrowRight | Key::Enter,
+                                        ..
+                                    }
+                            )
+                        })
+                    });
+                    enter = false;
+                    backspace = false;
+                    up = false;
+                    down = false;
+                }
                 let out = ui
                     .with_layout(egui::Layout::left_to_right(egui::Align::TOP), |ui| {
                         ui.spacing_mut().item_spacing.x = 0.0;

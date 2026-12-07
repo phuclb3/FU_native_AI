@@ -1,4 +1,2 @@
-• Bộ văn phòng mới: Soạn thảo (Word), Bảng tính (Excel), Trình chiếu (PowerPoint) — mở/lưu .docx, .xlsx, .pptx
-• AI viết nội dung, định dạng bằng lời, tạo dữ liệu bảng tính, viết công thức, soạn slide từ chủ đề
-• Bảng tính có hơn 60 hàm Excel, chép dán từ Excel, điền xuống, sắp xếp
-• Trình chiếu toàn màn hình (F5), 6 chủ đề màu
+• Soạn thảo: sửa lỗi gõ tiếng Việt bằng bộ gõ (chữ bị bôi đen, phải bấm cách 2 lần)
+• AI viết văn bản, tạo bảng, soạn slide ổn định hơn với model nhỏ (không còn lỗi "không trả về JSON hợp lệ")
