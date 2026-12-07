@@ -1,0 +1,19 @@
+[workspace]
+resolver = "2"
+members = ["crates/fuai-core", "crates/fuai-gui"]
+
+[workspace.package]
+version = "0.4.0"
+edition = "2021"
+license = "MIT"
+authors = ["FU Native AI"]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
+
+# egui-snarl 0.7.1 + sửa lỗi căn khung nhìn ban đầu (vendor/egui-snarl/src/ui/state.rs)
+[patch.crates-io]
+egui-snarl = { path = "vendor/egui-snarl" }

@@ -1,0 +1,37 @@
+[package]
+name = "fuai-gui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "FU Native AI — giao diện đồ họa"
+
+[[bin]]
+name = "FUNativeAI"
+path = "src/main.rs"
+
+[dependencies]
+fuai-core = { path = "../fuai-core" }
+eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "persistence", "x11", "wayland", "accesskit"] }
+egui = "0.31"
+egui-phosphor = "0.9"
+egui-snarl = { version = "=0.7.1", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+lopdf = "0.36"
+open = "5"
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "async-std"] }
+
+[target.'cfg(not(target_os = "linux"))'.dependencies]
+rfd = "0.15"
+
+[package.metadata.bundle]
+name = "FU Native AI"
+identifier = "vn.edu.fu.nativeai"
+icon = ["../../assets/icon.png"]
+category = "public.app-category.productivity"
+short_description = "Định dạng văn bản NĐ30, công cụ PDF, AI local"

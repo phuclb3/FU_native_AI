@@ -1,0 +1,87 @@
+name: Build & Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  # gắn địa chỉ cập nhật & khóa xác minh vào ứng dụng
+  FUAI_UPDATE_REPO: ${{ github.repository }}
+  FUAI_UPDATE_PUBKEY: ${{ vars.UPDATE_PUBLIC_KEY }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y tesseract-ocr tesseract-ocr-vie cmake clang
+      - run: cargo test -p fuai-core
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Set version from tag
+        if: startsWith(github.ref, 'refs/tags/')
+        run: python scripts/set-version.py ${{ github.ref_name }}
+      - name: Build
+        shell: pwsh
+        run: ./scripts/build-windows.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FU-Native-AI-windows-x64
+          path: dist/FU-Native-AI-windows-x64.zip
+
+  macos:
+    needs: test
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - name: Set version from tag
+        if: startsWith(github.ref, 'refs/tags/')
+        run: python3 scripts/set-version.py ${{ github.ref_name }}
+      - name: Build
+        run: bash scripts/build-macos.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FU-Native-AI-macos-universal
+          path: |
+            dist/FU-Native-AI-macos-universal.dmg
+            dist/FU-Native-AI-macos-universal.app.tar.gz
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [windows, macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Tạo latest.json (có chữ ký) cho tự cập nhật
+        env:
+          UPDATE_PRIVATE_KEY: ${{ secrets.UPDATE_PRIVATE_KEY }}
+        run: |
+          pip install cryptography
+          python3 scripts/make-update-manifest.py \
+            --version ${{ github.ref_name }} \
+            --base-url https://github.com/${{ github.repository }}/releases/download/${{ github.ref_name }} \
+            --asset windows-x64=dist/FU-Native-AI-windows-x64.zip \
+            --asset macos-universal=dist/FU-Native-AI-macos-universal.app.tar.gz \
+            --notes-file RELEASE_NOTES.md \
+            --out dist
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          body_path: RELEASE_NOTES.md
