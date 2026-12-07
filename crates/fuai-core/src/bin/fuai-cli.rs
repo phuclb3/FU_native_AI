@@ -2,11 +2,11 @@
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
-use std::path::{Path, PathBuf};
 use fuai_core::ai::{tasks, AiClient, AiConfig, Provider};
 use fuai_core::docx::DocxPackage;
 use fuai_core::nd30::{self, FormatSpec};
 use fuai_core::pdf;
+use std::path::{Path, PathBuf};
 
 #[derive(Parser)]
 #[command(

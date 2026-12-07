@@ -2,9 +2,9 @@ use crate::app::{ext, open_path, App};
 use crate::jobs::Msg;
 use crate::theme::{self, ic};
 use egui::{Color32, RichText, TextureHandle};
+use fuai_core::pdf::{self, Anchor, ImageStamp, Metadata, PageNumbering, PagePick, SplitMode, TextStamp, WhiteoutBox};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use fuai_core::pdf::{self, Anchor, ImageStamp, Metadata, PageNumbering, PagePick, SplitMode, TextStamp, WhiteoutBox};
 
 pub struct SrcFile {
     pub path: PathBuf,

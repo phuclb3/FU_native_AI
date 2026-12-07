@@ -1,4 +1,4 @@
-• Tự động hóa kiểu n8n: kéo-thả khối, theo dõi thư mục, hẹn giờ, lịch sử chạy
-• AI dựng workflow từ một câu mô tả (có bộ luật dự phòng khi chưa có AI)
-• Trợ lý ra lệnh: lập kế hoạch, cảnh báo rủi ro, chỉ làm khi bạn bấm Thực hiện
-• 6 mẫu quy trình văn thư dùng ngay; trích số ký hiệu, ngày, trích yếu; ghi sổ CSV
+• Bộ văn phòng mới: Soạn thảo (Word), Bảng tính (Excel), Trình chiếu (PowerPoint) — mở/lưu .docx, .xlsx, .pptx
+• AI viết nội dung, định dạng bằng lời, tạo dữ liệu bảng tính, viết công thức, soạn slide từ chủ đề
+• Bảng tính có hơn 60 hàm Excel, chép dán từ Excel, điền xuống, sắp xếp
+• Trình chiếu toàn màn hình (F5), 6 chủ đề màu

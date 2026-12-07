@@ -1,7 +1,7 @@
-use std::path::PathBuf;
 use fuai_core::docx::DocxPackage;
 use fuai_core::nd30::{self, FormatSpec, Role};
 use fuai_core::pdf;
+use std::path::PathBuf;
 
 fn fixture(n: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(n)
@@ -248,4 +248,50 @@ fn assistant_plan_runs_end_to_end() {
     let d = fuai_core::pdf::open(&merged, Some("1234")).unwrap();
     assert!(d.get_pages().len() >= 2);
     let _ = std::fs::remove_dir_all(&out);
+}
+
+#[test]
+fn office_files_open_elsewhere() {
+    use fuai_core::office::{ai, doc::*, sheet::*, slides::*};
+    let dir = std::env::var("FUAI_OFFICE_OUT")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|_| std::env::temp_dir().join("fuai-office-test"));
+    std::fs::create_dir_all(&dir).unwrap();
+    // Word: mở tệp mẫu, sửa, lưu
+    let mut d = Document::open(&fixture("quyetdinh.docx")).unwrap();
+    assert!(d.plain_text().contains("QUYẾT ĐỊNH"));
+    d.blocks.push(Block::Para(Para::new("Đoạn thêm bởi FU Native AI.")));
+    let mut t = Table::new(3, 3);
+    t.rows[0] = vec!["STT".into(), "Nội dung".into(), "Ghi chú".into()];
+    t.rows[1] = vec!["1".into(), "Thử bảng".into(), "".into()];
+    d.blocks.push(Block::Table(t));
+    d.save(&dir.join("van_ban.docx")).unwrap();
+    let d2 = Document::open(&dir.join("van_ban.docx")).unwrap();
+    assert!(d2.plain_text().contains("Đoạn thêm bởi FU Native AI."));
+    // Excel
+    let mut wb = Workbook::default();
+    let s = &mut wb.sheets[0];
+    for (c, h) in ["Họ tên", "Lương", "Thưởng", "Tổng"].iter().enumerate() {
+        s.set(0, c as u32, h);
+        s.style_mut(0, c as u32).bold = true;
+    }
+    for r in 1..=3 {
+        s.set(r, 0, &format!("Nhân viên {r}"));
+        s.set(r, 1, &format!("{}", 8_000_000 + r * 1_000_000));
+        s.set(r, 2, "=B{}*10%".replace("{}", &(r + 1).to_string()).as_str());
+        s.set(r, 3, &format!("=B{0}+C{0}", r + 1));
+        s.style_mut(r, 3).fmt = NumFmt::Vnd;
+    }
+    s.set(4, 3, "=SUM(D2:D4)");
+    wb.save(&dir.join("bang_tinh.xlsx")).unwrap();
+    let w2 = Workbook::open(&dir.join("bang_tinh.xlsx")).unwrap();
+    assert_eq!(w2.sheets[0].value(4, 3), fuai_core::office::formula::Value::Num(33_000_000.0));
+    // PowerPoint
+    let plans = ai::outline_to_slides(
+        "Báo cáo quý IV\n- Phòng Đào tạo\nKết quả\n- Tuyển sinh tăng 12%\n- 3 chương trình mới\nKế hoạch 2027\n- Mở rộng hợp tác",
+    );
+    let deck = ai::build_deck(&plans, 2);
+    deck.save(&dir.join("trinh_chieu.pptx")).unwrap();
+    let k = Deck::open(&dir.join("trinh_chieu.pptx")).unwrap();
+    assert_eq!(k.slides.len(), 3);
 }

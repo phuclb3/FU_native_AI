@@ -1,8 +1,8 @@
 //! Chạy tác vụ nặng ở luồng nền, gửi kết quả về giao diện.
 
-use std::sync::mpsc::{channel, Receiver, Sender};
 use fuai_core::ai::tasks::{Correction, PromptResult};
 use fuai_core::nd30::{FormatReport, Issue, Role};
+use std::sync::mpsc::{channel, Receiver, Sender};
 
 pub enum Msg {
     Status(String),
@@ -36,6 +36,8 @@ pub enum Msg {
     // Tự động hóa
     WfBuilt(Result<fuai_core::workflow::ai_build::BuildResult, String>),
     Plan(usize, Result<fuai_core::workflow::assistant::Plan, String>),
+    // Văn phòng
+    Office(crate::office_common::OfficeMsg),
     // Cập nhật
     Update(crate::updater::UpdMsg),
 }

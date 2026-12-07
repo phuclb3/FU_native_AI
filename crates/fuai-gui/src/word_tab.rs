@@ -2,11 +2,11 @@ use crate::app::{open_path, App};
 use crate::jobs::Msg;
 use crate::theme::{self, ic};
 use egui::{Color32, RichText};
-use std::path::PathBuf;
 use fuai_core::ai::tasks::{self, Correction};
 use fuai_core::docx::DocxPackage;
 use fuai_core::nd30::spec::{PageNumberPos, RoleStyle};
 use fuai_core::nd30::{self, Align, FormatSpec, Issue, LineSpacing, Role, Severity};
+use std::path::PathBuf;
 
 #[derive(Default)]
 pub struct WordState {

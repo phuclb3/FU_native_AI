@@ -98,6 +98,7 @@ pub fn install_fonts(ctx: &egui::Context) {
             .filter(|f| f != "bvp"),
     );
     fonts.families.insert(semibold(), sb);
+    crate::office_common::add_doc_fonts(&mut fonts);
     ctx.set_fonts(fonts);
 }
 

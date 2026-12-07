@@ -172,3 +172,29 @@ pub fn ensure_docx(input: &Path) -> Result<PathBuf> {
     ));
     to_docx(input, &out)
 }
+
+/// Chuyển định dạng bất kỳ bằng LibreOffice (VD .xlsx → pdf, .xls → xlsx, .ppt → pptx).
+pub fn convert_with_office(input: &Path, output: &Path, to: &str) -> Result<PathBuf> {
+    let input = input.canonicalize().context("Không tìm thấy tệp")?;
+    if to == "pdf" && input.extension().map(|e| e == "docx").unwrap_or(false) {
+        return docx_to_pdf(&input, output);
+    }
+    let Some(so) = find_libreoffice() else {
+        bail!("Cần cài LibreOffice (miễn phí) để chuyển sang .{to}");
+    };
+    let tmp = std::env::temp_dir().join(format!("fuai-cv-{}-{}", std::process::id(), to));
+    std::fs::create_dir_all(&tmp)?;
+    let mut c = Command::new(so);
+    c.args(["--headless", "--convert-to", to, "--outdir"]).arg(&tmp).arg(&input);
+    let o = hidden(&mut c).output()?;
+    let produced = tmp.join(input.file_stem().unwrap()).with_extension(to);
+    if !produced.exists() {
+        bail!("Chuyển đổi thất bại: {}", String::from_utf8_lossy(&o.stderr));
+    }
+    if let Some(p) = output.parent() {
+        std::fs::create_dir_all(p).ok();
+    }
+    std::fs::copy(&produced, output)?;
+    let _ = std::fs::remove_dir_all(&tmp);
+    Ok(output.to_path_buf())
+}

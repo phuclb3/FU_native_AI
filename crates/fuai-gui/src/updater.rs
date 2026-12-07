@@ -4,9 +4,9 @@ use crate::app::App;
 use crate::jobs::Msg;
 use crate::theme::{self, ic};
 use egui::{Color32, RichText};
+use fuai_core::update::{self, UpdateInfo};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
-use fuai_core::update::{self, UpdateInfo};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]

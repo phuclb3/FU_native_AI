@@ -1,12 +1,15 @@
 use crate::jobs::{Jobs, Msg};
 use crate::theme::{self, ic};
-use crate::{ai_tab, flow_tab, pdf_tab, word_tab};
+use crate::{ai_tab, doc_tab, flow_tab, pdf_tab, sheet_tab, slide_tab, word_tab};
 use egui::{Color32, RichText, Vec2};
 use fuai_core::ai::{AiClient, AiConfig};
 use fuai_core::nd30::FormatSpec;
 
 #[derive(PartialEq, Eq, Clone, Copy)]
 pub enum Tab {
+    Doc,
+    Sheet,
+    Slides,
     Word,
     Pdf,
     Flow,
@@ -25,6 +28,9 @@ pub struct App {
     pub pdf: pdf_tab::PdfState,
     pub ai: ai_tab::AiState,
     pub flow: flow_tab::FlowState,
+    pub doc: doc_tab::DocState,
+    pub sheet: sheet_tab::SheetState,
+    pub slides: slide_tab::SlideState,
     pub dark: bool,
     pub logo: Option<egui::TextureHandle>,
     frames: u32,
@@ -48,8 +54,7 @@ impl App {
             ),
             None => (FormatSpec::default(), AiConfig::default()),
         };
-        let dark =
-            std::env::var("FUAI_DARK").is_ok() || cc.storage.and_then(|s| s.get_string(KEY_DARK)).map(|v| v == "1").unwrap_or(false);
+        let dark = std::env::var("FUAI_DARK").is_ok() || cc.storage.and_then(|s| s.get_string(KEY_DARK)).map(|v| v == "1").unwrap_or(false);
         theme::apply(&cc.egui_ctx, dark);
         let logo = image::load_from_memory(include_bytes!("../../../assets/icon.png")).ok().map(|i| {
             let i = i.resize(64, 64, image::imageops::FilterType::Triangle).to_rgba8();
@@ -79,6 +84,9 @@ impl App {
             pdf: pdf_tab::PdfState::new(),
             ai: Default::default(),
             flow: Default::default(),
+            doc: Default::default(),
+            sheet: Default::default(),
+            slides: Default::default(),
         };
         flow_tab::init(&mut app, &cc.egui_ctx);
         ai_tab::refresh_models(&mut app);
@@ -90,10 +98,9 @@ impl App {
                 continue;
             }
             match ext(&p).as_str() {
-                "docx" | "doc" | "rtf" | "odt" => {
-                    app.tab = Tab::Word;
-                    word_tab::open_file(&mut app, p);
-                }
+                "docx" | "doc" | "rtf" | "odt" | "txt" => doc_tab::open_path(&mut app, p),
+                "xlsx" | "xls" | "ods" | "csv" => sheet_tab::open_path(&mut app, p),
+                "pptx" | "ppt" | "odp" => slide_tab::open_path(&mut app, p),
                 "pdf" | "png" | "jpg" | "jpeg" => {
                     app.tab = Tab::Pdf;
                     pdf_tab::add_file(&mut app, p);
@@ -104,6 +111,9 @@ impl App {
         match std::env::var("FUAI_TAB").as_deref() {
             Ok("ai") => app.tab = Tab::Ai,
             Ok("flow") => app.tab = Tab::Flow,
+            Ok("doc") => app.tab = Tab::Doc,
+            Ok("sheet") => app.tab = Tab::Sheet,
+            Ok("slides") => app.tab = Tab::Slides,
             Ok("settings") => app.tab = Tab::Settings,
             _ => {}
         }
@@ -184,6 +194,19 @@ impl App {
                 Msg::Models(_) | Msg::Pull(..) | Msg::Answer(_) => ai_tab::on_msg(self, m),
                 Msg::Update(u) => crate::updater::on_msg(self, u),
                 Msg::WfBuilt(_) => flow_tab::on_msg(self, m),
+                Msg::Office(o) => match self.tab {
+                    Tab::Sheet => sheet_tab::on_msg(self, o),
+                    Tab::Slides => slide_tab::on_msg(self, o),
+                    _ => match &o {
+                        crate::office_common::OfficeMsg::SheetTable { .. }
+                        | crate::office_common::OfficeMsg::SheetFormula { .. }
+                        | crate::office_common::OfficeMsg::SheetAnswer(_) => sheet_tab::on_msg(self, o),
+                        crate::office_common::OfficeMsg::Deck { .. } | crate::office_common::OfficeMsg::SlideText { .. } => {
+                            slide_tab::on_msg(self, o)
+                        }
+                        _ => doc_tab::on_msg(self, o),
+                    },
+                },
                 Msg::Plan(..) => ai_tab::on_msg(self, m),
             }
         }
@@ -226,6 +249,20 @@ impl eframe::App for App {
             flow_tab::on_drop(self, dropped);
         } else if !dropped.is_empty() && self.tab == Tab::Ai && self.ai.mode == ai_tab::AiMode::Command {
             self.ai.cmd_files.extend(dropped);
+        } else if let Some(f) = dropped
+            .iter()
+            .find(|p| matches!(ext(p).as_str(), "xlsx" | "xls" | "ods" | "csv"))
+            .cloned()
+        {
+            sheet_tab::open_path(self, f);
+        } else if let Some(f) = dropped.iter().find(|p| matches!(ext(p).as_str(), "pptx" | "ppt" | "odp")).cloned() {
+            slide_tab::open_path(self, f);
+        } else if let Some(f) = dropped
+            .iter()
+            .find(|p| self.tab == Tab::Doc && matches!(ext(p).as_str(), "docx" | "doc" | "rtf" | "odt" | "txt"))
+            .cloned()
+        {
+            doc_tab::open_path(self, f);
         } else if !dropped.is_empty() {
             let docx: Vec<_> = dropped
                 .iter()
@@ -249,12 +286,19 @@ impl eframe::App for App {
             }
         }
 
+        if self.slides.presenting.is_some() && self.tab == Tab::Slides {
+            slide_tab::ui(self, ctx);
+            return;
+        }
         self.nav(ctx);
         self.status_bar(ctx);
         match self.tab {
             Tab::Word => word_tab::ui(self, ctx),
             Tab::Pdf => pdf_tab::ui(self, ctx),
             Tab::Flow => flow_tab::ui(self, ctx),
+            Tab::Doc => doc_tab::ui(self, ctx),
+            Tab::Sheet => sheet_tab::ui(self, ctx),
+            Tab::Slides => slide_tab::ui(self, ctx),
             Tab::Ai => ai_tab::ui(self, ctx),
             Tab::Settings => crate::updater::settings_page(self, ctx),
         }
@@ -292,7 +336,10 @@ impl App {
                 ui.label(RichText::new("CHỨC NĂNG").size(10.5).color(p.nav_text.gamma_multiply(0.7)));
                 ui.add_space(4.0);
                 for (tab, icon, label) in [
-                    (Tab::Word, ic::FILE_DOC, "Định dạng NĐ30"),
+                    (Tab::Doc, ic::FILE_TEXT, "Soạn thảo"),
+                    (Tab::Sheet, ic::TABLE, "Bảng tính"),
+                    (Tab::Slides, ic::PRESENTATION_CHART, "Trình chiếu"),
+                    (Tab::Word, ic::SEAL_CHECK, "Định dạng NĐ30"),
                     (Tab::Pdf, ic::FILE_PDF, "Công cụ PDF"),
                     (Tab::Flow, ic::FLOW_ARROW, "Tự động hóa"),
                     (Tab::Ai, ic::SPARKLE, "Trợ lý AI"),

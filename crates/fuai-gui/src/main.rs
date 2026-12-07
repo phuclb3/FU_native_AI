@@ -3,10 +3,14 @@
 
 mod ai_tab;
 mod app;
+mod doc_tab;
 mod flow_tab;
 mod jobs;
+mod office_common;
 mod pdf_editor;
 mod pdf_tab;
+mod sheet_tab;
+mod slide_tab;
 mod theme;
 mod updater;
 

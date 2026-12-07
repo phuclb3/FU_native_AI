@@ -2,6 +2,8 @@
 
 Phần mềm viết bằng **Rust**, chạy trên **Windows và macOS** (cả Linux). Các chức năng chính:
 
+0. **Bộ văn phòng cơ bản có AI**: **Soạn thảo** (kiểu Word), **Bảng tính** (kiểu Excel), **Trình chiếu** (kiểu PowerPoint). Mở và lưu được tệp `.docx`, `.xlsx`, `.pptx` của Microsoft Office, xuất PDF (cần LibreOffice hoặc MS Office).
+
 1. **Định dạng văn bản Word (.docx) tự động** theo thể thức của **Nghị định 30/2020/NĐ-CP** (Phụ lục I).
 2. **Trợ lý AI chạy ngay trên máy**: **nhúng sẵn llama.cpp** (chỉ cần tải tệp model .gguf: Qwen, Gemma, DeepSeek…, không cần cài gì thêm) hoặc kết nối Ollama / llama-server / LM Studio. AI giúp ra lệnh định dạng bằng lời, nhận diện cấu trúc, soát chính tả, đọc chữ bản scan (model có thị giác) và hỏi đáp. Văn bản **không gửi ra Internet**.
 3. **Bộ công cụ PDF**:
@@ -18,6 +20,10 @@ Phần mềm viết bằng **Rust**, chạy trên **Windows và macOS** (cả Li
 | ![](docs/ui-word.png) | ![](docs/ui-pdf.png) |
 | **Sửa PDF trực quan** | **Trợ lý AI** |
 | ![](docs/ui-editor.png) | ![](docs/ui-ai.png) |
+| **Soạn thảo** | **Bảng tính** |
+| ![](docs/ui-doc.png) | ![](docs/ui-sheet.png) |
+| **Trình chiếu** | |
+| ![](docs/ui-slides.png) | |
 | **Tự động hóa** | **Trợ lý ra lệnh** |
 | ![](docs/ui-flow.png) | ![](docs/ui-command.png) |
 
@@ -131,6 +137,32 @@ cargo test -p fuai-core                  # chạy kiểm thử
 
 **AI nhúng** biên dịch llama.cpp từ mã nguồn khi build (cần CMake và Clang; lần build đầu mất vài phút). Build không kèm AI nhúng: `cargo build --release --no-default-features -p fuai-core` (GUI vẫn dùng được Ollama).
 
+## 3b. Bộ văn phòng
+
+**Soạn thảo (Word)**
+- Trang giấy A4 hiển thị gần đúng bản in, dùng phông có sẵn của máy (Times New Roman, Arial…).
+- Định dạng thường dùng: đậm, nghiêng, gạch chân, gạch ngang, phông, cỡ chữ, màu chữ, tô nền. Kiểu đoạn (tiêu đề lớn, đề mục 1–3), căn lề, gạch đầu dòng/đánh số, thụt lề, giãn dòng, cách đoạn.
+- Chèn bảng (thêm/xóa hàng cột, hàng tiêu đề), ảnh, ngắt trang. Tìm & thay. Khổ giấy, lề, khổ ngang.
+- Hoàn tác/làm lại. Nút **NĐ30** chuẩn hóa toàn bộ thể thức bằng bộ máy định dạng NĐ30.
+- **AI**: viết nội dung theo yêu cầu (công văn, thông báo, báo cáo…), viết lại đoạn đang chọn (sửa chính tả, trang trọng hơn, rút gọn, mở rộng, dịch). **Định dạng bằng lời** ("cỡ chữ 14, căn đều, giãn dòng 1,5, in đậm tiêu đề", "thể thức NĐ30") chạy được cả khi chưa có AI.
+
+**Bảng tính (Excel)**
+- Gõ thẳng vào ô, Enter/Tab, phím mũi tên, kéo chọn vùng, kéo mép cột đổi độ rộng, nhiều trang (đổi tên, thêm, xóa).
+- **Công thức** kiểu Excel với hơn 60 hàm: SUM, AVERAGE, MIN, MAX, COUNT, COUNTA, COUNTIF(S), SUMIF(S), AVERAGEIF, IF, IFS, IFERROR, AND, OR, VLOOKUP, HLOOKUP, INDEX, MATCH, ROUND, RANK, SUMPRODUCT, CONCAT, TEXTJOIN, LEFT/RIGHT/MID, TODAY, DATE, YEAR… Có tham chiếu sang trang khác (`Trang2!A1`) và `$` cố định.
+- Chép/dán (kể cả từ Excel thật), điền xuống (Ctrl+D) tự dịch công thức, chèn/xóa hàng cột tự sửa công thức, sắp xếp, Σ tự tính tổng.
+- Định dạng: đậm, nghiêng, màu chữ, màu nền, viền, căn lề, xuống dòng, kiểu số (1.234 · 1.234,56 · % · ₫ · ngày dd/mm/yyyy). Số kiểu Việt (1.234,5) hay kiểu Anh (1,234.5) đều hiểu.
+- Thanh trạng thái hiện Tổng, Trung bình, Đếm của vùng chọn.
+- **AI**: tạo bảng dữ liệu từ mô tả, viết công thức từ lời ("tổng lương phòng Kế toán"), hỏi đáp về dữ liệu. Công thức nhanh Tổng/Trung bình/Lớn nhất/Nhỏ nhất/Đếm không cần AI.
+
+**Trình chiếu (PowerPoint)**
+- Danh sách slide bên trái (nhân bản, di chuyển, xóa). Bố cục: trang bìa, tiêu đề + nội dung, hai cột, chuyển mục, trống.
+- Khung chữ, ảnh, hình (chữ nhật, bo góc, elip). Kéo để di chuyển, kéo góc để đổi cỡ, bấm đúp để sửa chữ.
+- Cỡ chữ, đậm, nghiêng, màu, căn lề, gạch đầu dòng, màu nền khung, viền, thứ tự lớp. 6 chủ đề màu, nền riêng cho từng slide, ghi chú người trình bày.
+- **Trình chiếu toàn màn hình** (F5), mũi tên/phím cách để chuyển, Esc để thoát.
+- **AI** soạn cả bài trình chiếu từ một chủ đề; **từ dàn ý** (không cần AI): mỗi dòng là một slide, dòng bắt đầu bằng `-` là ý con. AI viết gọn ý, thêm ý, sửa chính tả, dịch.
+
+Giới hạn (bản cơ bản): Soạn thảo chưa có đầu/chân trang, chú thích, mục lục, trộn ô bảng; ảnh chỉ đặt theo dòng. Bảng tính chưa có biểu đồ, trộn ô, định dạng có điều kiện. Trình chiếu chưa có hiệu ứng chuyển cảnh, bảng/biểu đồ chỉnh sửa được (bảng trong tệp PowerPoint được đọc thành khung chữ). Khi mở tệp Office có những phần này, phần không hỗ trợ sẽ không được giữ lại khi lưu đè; nên "Lưu thành" tệp mới.
+
 ## 4. Tự động hóa (workflow)
 
 Thẻ **Tự động hóa** là trình soạn quy trình dạng sơ đồ khối (giống n8n). Mỗi khối nhận danh sách tệp, xử lý, rồi chuyển sang khối kế tiếp.
@@ -226,6 +258,11 @@ crates/fuai-core/       thư viện lõi + fuai-cli
   src/ocr.rs              OCR Tesseract / AI thị giác
   src/ai/embedded.rs      AI nhúng llama.cpp
   src/convert.rs          Word ↔ PDF, .doc → .docx
+  src/office/doc.rs       soạn thảo: mô hình văn bản, đọc/ghi .docx
+  src/office/sheet.rs     bảng tính: ô, kiểu, đọc/ghi .xlsx/.csv
+  src/office/formula.rs   bộ tính công thức kiểu Excel
+  src/office/slides.rs    trình chiếu: slide, khung, đọc/ghi .pptx
+  src/office/ai.rs        AI viết/định dạng/tạo dữ liệu/công thức/slide (+ bộ luật không cần AI)
   src/workflow/mod.rs     mô hình khối, dây nối, lưu/đọc workflow
   src/workflow/exec.rs    bộ chạy (thứ tự tô-pô, xử lý từng khối, lịch sử)
   src/workflow/scheduler.rs  theo dõi thư mục, hẹn giờ, luồng nền

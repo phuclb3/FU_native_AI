@@ -5,6 +5,7 @@ pub mod convert;
 pub mod docx;
 pub mod nd30;
 pub mod ocr;
+pub mod office;
 pub mod pdf;
 pub mod update;
 pub mod workflow;

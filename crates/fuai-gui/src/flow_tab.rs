@@ -6,14 +6,14 @@ use crate::theme::{self, ic, Palette};
 use egui::{Color32, CornerRadius, FontId, Margin, Pos2, RichText, Stroke, Vec2};
 use egui_snarl::ui::{AnyPins, BackgroundPattern, PinInfo, SnarlStyle, SnarlViewer, WireStyle};
 use egui_snarl::{InPin, InPinId, NodeId, OutPin, OutPinId, Snarl};
-use std::collections::HashMap;
-use std::path::PathBuf;
-use std::sync::mpsc::Receiver;
 use fuai_core::ai::AiConfig;
 use fuai_core::workflow::ai_build::BuildResult;
 use fuai_core::workflow::exec::{self, RunRecord};
 use fuai_core::workflow::scheduler::{self, SchedEvent, SchedulerHandle};
 use fuai_core::workflow::*;
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::mpsc::Receiver;
 
 pub struct FlowState {
     pub list: Vec<Workflow>,
@@ -1150,9 +1150,11 @@ fn toolbar(app: &mut App, ui: &mut egui::Ui, p: &Palette) {
         )
         .on_hover_text("Đổi tên");
         if dirty {
-            ui.label(RichText::new(ic::CIRCLE).size(11.0).color(p.warning)).on_hover_text("Chưa lưu");
+            ui.label(RichText::new(ic::CIRCLE).size(11.0).color(p.warning))
+                .on_hover_text("Chưa lưu");
         } else if d.enabled {
-            ui.label(RichText::new(ic::LIGHTNING).size(16.0).color(p.success)).on_hover_text("Đang chạy nền");
+            ui.label(RichText::new(ic::LIGHTNING).size(16.0).color(p.success))
+                .on_hover_text("Đang chạy nền");
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             // xóa

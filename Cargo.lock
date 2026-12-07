@@ -1914,7 +1914,7 @@ dependencies = [
 
 [[package]]
 name = "fuai-core"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -1947,10 +1947,11 @@ dependencies = [
 
 [[package]]
 name = "fuai-gui"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "anyhow",
  "chrono",
+ "dirs",
  "eframe",
  "egui",
  "egui-phosphor",

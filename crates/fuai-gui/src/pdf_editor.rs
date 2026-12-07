@@ -4,8 +4,8 @@ use crate::app::App;
 use crate::jobs::Msg;
 use crate::theme::{self, ic};
 use egui::{Color32, RichText, Stroke, TextureHandle};
-use std::path::PathBuf;
 use fuai_core::pdf::{self, edit::LineEdit, edit::RedactArea, text::TextLine};
+use std::path::PathBuf;
 
 #[derive(PartialEq, Eq, Clone, Copy)]
 pub enum Mode {
